@@ -70,7 +70,7 @@
     defaultDetail();refresh();fit();
   }
   function boot(){const root=document.getElementById('relationsView');if(!root)return;let requested=false;
-    const check=async()=>{if(root.hidden||requested)return;requested=true;root.innerHTML='<p class="rel-loading">Загрузка карты связей…</p>';try{const r=await fetch('relationships.json');if(!r.ok)throw new Error(r.status);mount(root,await r.json());}catch(e){root.innerHTML='<p class="rel-loading">Не удалось загрузить карту. Обновите страницу.</p>';console.error(e)}};
+    const check=async()=>{if(root.hidden||requested)return;requested=true;root.innerHTML='<p class="rel-loading">Загрузка карты связей…</p>';try{const r=await fetch('relationships.json?v=2');if(!r.ok)throw new Error(r.status);mount(root,await r.json());}catch(e){root.innerHTML='<p class="rel-loading">Не удалось загрузить карту. Обновите страницу.</p>';console.error(e)}};
     new MutationObserver(check).observe(root,{attributes:true,attributeFilter:['hidden']});check();
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
