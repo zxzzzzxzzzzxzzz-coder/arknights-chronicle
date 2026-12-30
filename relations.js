@@ -1,0 +1,77 @@
+(() => {
+  'use strict';
+  const kinds = {family:['Родство','#e8a4c4'],ally:['Соратники','#75c6d9'],mentor:['Наставничество','#90d5af'],contact:['Знакомство','#b4b2d8'],conflict:['Конфликт','#f08a77'],recon:['Реконверсия','#e8c16c'],continuity:['Одна личность','#f3e4ae']};
+  const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const svgNS='http://www.w3.org/2000/svg';
+  function mount(root,data){
+    const W=2700,H=2240, nodes=data.nodes, edges=data.edges, byId=new Map(nodes.map(n=>[n.id,n]));
+    root.innerHTML=`<div class="rel-head"><div><div class="rel-kicker">人物関係 // PERSONAL NETWORK</div><h2>Карта связей</h2><p>Сюжетные отношения · ${nodes.length} персонажей · ${edges.length} связей · спойлеры</p></div><div class="rel-buttons"><label>Поиск <input type="search" class="rel-search" placeholder="Имя персонажа…" autocomplete="off"></label><label>Игра<select class="rel-game"><option value="">Обе игры</option><option value="arknights">Arknights</option><option value="endfield">Endfield</option></select></label><label>Связь<select class="rel-kind"><option value="">Все связи</option>${Object.entries(kinds).map(([v,k])=>`<option value="${v}">${k[0]}</option>`).join('')}</select></label><button class="rel-fit" type="button">Обзор</button></div></div><div class="rel-grid"><div class="rel-map" tabindex="0" aria-label="Интерактивная карта. Перетаскивайте мышью, колесо меняет масштаб"><div class="rel-world"><svg class="rel-lines" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"></svg><div class="rel-groups"></div><div class="rel-nodes"></div></div><div class="rel-zoom"><button type="button" class="rel-minus" aria-label="Уменьшить">−</button><output class="rel-scale">100%</output><button type="button" class="rel-plus" aria-label="Увеличить">+</button></div><div class="rel-tip">Колесо — масштаб · перетаскивание — обзор</div><div class="rel-results" hidden></div></div><aside class="rel-detail" aria-live="polite"></aside></div><div class="rel-bottom"><div class="rel-legend">${Object.entries(kinds).map(([v,k])=>`<span><i style="--edge:${k[1]}"></i>${k[0]}</span>`).join('')}</div><small>Пунктир: информационная преемственность, не знакомство. Каталог связей пополняется; отсутствие линии не означает отсутствие знакомства.</small></div>`;
+    const q=s=>root.querySelector(s), map=q('.rel-map'),world=q('.rel-world'),svg=q('.rel-lines'), nodeLayer=q('.rel-nodes'), groupLayer=q('.rel-groups'), detail=q('.rel-detail'), search=q('.rel-search'),res=q('.rel-results');
+    world.style.width=W+'px';world.style.height=H+'px';
+    const positions=new Map(), groups=data.groups;
+    const locs=[[1050,50],[100,50],[1900,50],[100,780],[1900,780],[100,1470],[1050,1470],[1900,1470],[1050,780]];
+    groups.forEach((g,gi)=>{
+      const members=nodes.filter(n=>n.group===g),[x,y]=locs[gi]||[70,70], maxCols=gi===0?5:gi===6?5:4, cols=Math.min(maxCols,Math.max(3,Math.ceil(Math.sqrt(members.length)))),rows=Math.ceil(members.length/cols);
+      const group=document.createElement('div');group.className='rel-region';Object.assign(group.style,{left:x+'px',top:y+'px',width:(cols*166+28)+'px',height:(rows*160+50)+'px'});group.innerHTML=`<b>0${gi+1} / ${esc(g)}</b>`;groupLayer.append(group);
+      members.forEach((n,i)=>positions.set(n.id,{x:x+100+(i%cols)*166,y:y+118+Math.floor(i/cols)*160}));
+    });
+    let selected=null,focusOnly=false,x=0,y=0,z=.7,drag=null;
+    const nodeEls=new Map(),edgeEls=[];
+    edges.forEach(e=>{
+      const a=positions.get(e.a),b=positions.get(e.b);if(!a||!b)return;
+      const path=document.createElementNS(svgNS,'line');
+      Object.entries({x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:kinds[e.type][1]}).forEach(([k,v])=>path.setAttribute(k,v));path.classList.add('rel-edge');if(e.type==='recon')path.classList.add('rel-dotted');
+      svg.append(path);edgeEls.push([e,path]);
+    });
+    nodes.forEach(n=>{
+      const pos=positions.get(n.id);if(!pos)return;
+      const el=document.createElement('button');el.type='button';el.className='rel-node';el.style.left=pos.x+'px';el.style.top=pos.y+'px';el.dataset.game=n.game;el.title=n.name;
+      el.innerHTML=`<span class="rel-face"><span>${esc(n.name.slice(0,2).toUpperCase())}</span>${n.portrait?`<img loading="lazy" decoding="async" alt="" src="${esc(n.portrait)}">`:''}</span><b>${esc(n.ru)}</b>${n.ru!==n.name?`<small>${esc(n.name)}</small>`:''}`;
+      el.querySelector('img')?.addEventListener('error',ev=>ev.currentTarget.remove());
+      el.addEventListener('click',()=>select(n.id));nodeLayer.append(el);nodeEls.set(n.id,el);
+    });
+    function updateTransform(){world.style.transform=`translate(${x}px,${y}px) scale(${z})`;q('.rel-scale').textContent=Math.round(z*100)+'%'}
+    function fit(){const w=map.clientWidth,h=map.clientHeight;if(!w||!h)return;z=Math.min((w-32)/W,(h-32)/H,1);z=Math.max(.08,z);x=(w-W*z)/2;y=(h-H*z)/2;updateTransform()}
+    function center(id,zoom=true){const p=positions.get(id);if(!p)return;if(zoom)z=Math.max(z,.8);x=map.clientWidth/2-p.x*z;y=map.clientHeight/2-p.y*z;updateTransform()}
+    function zoomAt(f,cx=map.clientWidth/2,cy=map.clientHeight/2){let newZ=Math.max(.08,Math.min(2.2,z*f));x=cx-(cx-x)*newZ/z;y=cy-(cy-y)*newZ/z;z=newZ;updateTransform()}
+    function related(id){return edges.filter(e=>e.a===id||e.b===id)}
+    function activeNodes(){
+      const game=q('.rel-game').value,kind=q('.rel-kind').value,active=new Set();
+      edges.forEach(e=>{if((!kind||e.type===kind)&&(!game||byId.get(e.a).game===game||byId.get(e.b).game===game)){active.add(e.a);active.add(e.b);}});
+      return active;
+    }
+    function refresh(){
+      const allowed=activeNodes(), neighbors=new Set(selected?[selected,...related(selected).map(e=>e.a===selected?e.b:e.a)]:[]);
+      let game=q('.rel-game').value,kind=q('.rel-kind').value;
+      nodeEls.forEach((el,id)=>{let show=allowed.has(id)&&(!focusOnly||!selected||neighbors.has(id));el.classList.toggle('rel-off',!show);el.classList.toggle('rel-selected',id===selected);el.classList.toggle('rel-muted',!!selected&&!neighbors.has(id));});
+      edgeEls.forEach(([e,el])=>{let show=(!kind||e.type===kind)&&(!game||byId.get(e.a).game===game||byId.get(e.b).game===game)&&(!focusOnly||!selected||e.a===selected||e.b===selected);el.classList.toggle('rel-off',!show);el.classList.toggle('rel-highlight',selected===e.a||selected===e.b);el.classList.toggle('rel-muted',!!selected&&selected!==e.a&&selected!==e.b)});
+    }
+    function defaultDetail(){detail.innerHTML='<div class="rel-kicker">01 // АРХИВ</div><h3>Выберите персонажа</h3><p>Нажмите на портрет, чтобы увидеть его связи: степень родства, общие события, конфликты и подтверждённые сюжетные источники.</p><div class="rel-note">Группы — только тематические области. Линии проведены между персонажами, чьи отношения подтверждены отдельно.</div><button class="rel-full" type="button">Показать всю карту</button>';detail.querySelector('button').addEventListener('click',fit)}
+    function select(id,move=false){const n=byId.get(id);if(!n)return;selected=id;
+      const r=related(id);detail.innerHTML=`<div class="rel-detailtop"><span>${n.game==='endfield'?'ENDFIELD':'ARKNIGHTS'} // ДОСЬЕ</span><button type="button" class="rel-close" aria-label="Снять выбор">×</button></div><h3>${esc(n.ru)}</h3><p>${esc(n.name)} · ${esc(n.group)} · ${r.length} связей</p><a href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">Досье в Wiki ↗</a><label class="rel-near"><input type="checkbox" ${focusOnly?'checked':''}> Только окружение</label><div class="rel-linklist">${r.map(e=>{const other=byId.get(e.a===id?e.b:e.a);return `<article style="--edge:${kinds[e.type][1]}"><button class="rel-personlink" type="button" data-id="${esc(other.id)}"><span>${esc(other.ru)}</span><strong>${esc(e.label)}</strong></button><p>${esc(e.description)}</p><a href="${esc(e.source)}" target="_blank" rel="noopener noreferrer">Источник: Wiki ↗</a></article>`}).join('')}</div>`;
+      detail.querySelector('.rel-close').addEventListener('click',()=>{selected=null;focusOnly=false;defaultDetail();refresh()});
+      detail.querySelector('.rel-near input').addEventListener('change',ev=>{focusOnly=ev.target.checked;refresh()});
+      detail.querySelectorAll('.rel-personlink').forEach(b=>b.addEventListener('click',()=>select(b.dataset.id,true)));
+      if(move)center(id);refresh();
+    }
+    function showResults(){let s=search.value.toLowerCase().trim();res.hidden=!s;if(!s)return;let matches=nodes.filter(n=>(n.name+' '+n.ru).toLowerCase().includes(s)).slice(0,15);
+      res.innerHTML=matches.length?matches.map(n=>`<button type="button" data-id="${esc(n.id)}">${esc(n.ru)} <small>${esc(n.game==='endfield'?'Endfield':'Arknights')}</small></button>`).join(''):'<p>В текущей карте совпадений нет.</p>';
+      res.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.id;q('.rel-game').value='';q('.rel-kind').value='';search.value='';res.hidden=true;select(id,true)}));
+    }
+    search.addEventListener('input',showResults);search.addEventListener('keydown',e=>{if(e.key==='Escape'){search.value='';res.hidden=true}if(e.key==='Enter'){res.querySelector('button')?.click();e.preventDefault()}});
+    q('.rel-game').addEventListener('change',refresh);q('.rel-kind').addEventListener('change',refresh);
+    q('.rel-fit').addEventListener('click',()=>{selected=null;focusOnly=false;defaultDetail();refresh();fit()});q('.rel-plus').addEventListener('click',()=>zoomAt(1.25));q('.rel-minus').addEventListener('click',()=>zoomAt(.8));
+    map.addEventListener('wheel',ev=>{ev.preventDefault();const r=map.getBoundingClientRect();zoomAt(Math.exp(-ev.deltaY*.0012),ev.clientX-r.left,ev.clientY-r.top)},{passive:false});
+    map.addEventListener('pointerdown',ev=>{if(ev.button!==0||ev.target.closest('button,input,select,.rel-results'))return;drag={id:ev.pointerId,sx:ev.clientX,sy:ev.clientY,x,y};map.setPointerCapture(ev.pointerId);map.classList.add('rel-drag')});
+    map.addEventListener('pointermove',ev=>{if(drag?.id===ev.pointerId){x=drag.x+ev.clientX-drag.sx;y=drag.y+ev.clientY-drag.sy;updateTransform()}});
+    function endDrag(){drag=null;map.classList.remove('rel-drag')};map.addEventListener('pointerup',endDrag);map.addEventListener('pointercancel',endDrag);
+    map.addEventListener('keydown',e=>{if(e.target!==map)return;const d=70;if(e.key==='ArrowLeft')x+=d;else if(e.key==='ArrowRight')x-=d;else if(e.key==='ArrowUp')y+=d;else if(e.key==='ArrowDown')y-=d;else if(e.key==='+')zoomAt(1.2);else if(e.key==='-')zoomAt(.8);else return;e.preventDefault();updateTransform()});
+    const ro=new ResizeObserver(()=>{if(!root.hidden&&map.clientWidth&&map.clientHeight){if(!selected)fit();else center(selected,false)}});ro.observe(map);
+    defaultDetail();refresh();fit();
+  }
+  function boot(){const root=document.getElementById('relationsView');if(!root)return;let requested=false;
+    const check=async()=>{if(root.hidden||requested)return;requested=true;root.innerHTML='<p class="rel-loading">Загрузка карты связей…</p>';try{const r=await fetch('relationships.json');if(!r.ok)throw new Error(r.status);mount(root,await r.json());}catch(e){root.innerHTML='<p class="rel-loading">Не удалось загрузить карту. Обновите страницу.</p>';console.error(e)}};
+    new MutationObserver(check).observe(root,{attributes:true,attributeFilter:['hidden']});check();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+})();
