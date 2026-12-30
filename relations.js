@@ -18,7 +18,7 @@
       const group=document.createElement('div');group.className='rel-region';Object.assign(group.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});group.innerHTML=`<b>${String(i+1).padStart(2,'0')} / ${esc(g)}</b>`;groupLayer.append(group);
       members.forEach((n,i)=>positions.set(n.id,{x:x+100+(i%cols)*166,y:y+118+Math.floor(i/cols)*160}));
     });
-    let selected=null,focusOnly=false,x=0,y=0,z=.7,drag=null;
+    let selected=null,focusOnly=false,x=0,y=0,z=.7,drag=null,panFrame=0,suppressMapClick=false,clearClickTimer=0;
     const nodeEls=new Map(),edgeEls=[];
     edges.forEach(e=>{
       const a=positions.get(e.a),b=positions.get(e.b);if(!a||!b)return;
@@ -28,7 +28,7 @@
     });
     nodes.forEach(n=>{
       const pos=positions.get(n.id);if(!pos)return;
-      const el=document.createElement('button');el.type='button';el.className='rel-node';el.style.left=pos.x+'px';el.style.top=pos.y+'px';el.dataset.game=n.game;el.title=n.name;el.setAttribute('aria-label',n.ru+' — '+n.name);
+      const el=document.createElement('button');el.type='button';el.className='rel-node';el.style.left=pos.x+'px';el.style.top=pos.y+'px';el.dataset.game=n.game;el.dataset.relId=n.id;el.title=n.name;el.setAttribute('aria-label',n.ru+' — '+n.name);
       el.innerHTML=`<span class="rel-face"><span>${esc(n.name.slice(0,2).toUpperCase())}</span>${n.portrait?`<img loading="lazy" decoding="async" alt="" src="${esc(n.portrait)}">`:''}</span><b>${esc(n.ru)}</b>${n.ru!==n.name?`<small>${esc(n.name)}</small>`:''}`;
       el.querySelector('img')?.addEventListener('error',ev=>ev.currentTarget.remove());
       el.addEventListener('click',()=>select(n.id));nodeLayer.append(el);nodeEls.set(n.id,el);
@@ -50,9 +50,10 @@
       edgeEls.forEach(([e,el])=>{let show=(!kind||e.type===kind)&&(!game||byId.get(e.a).game===game||byId.get(e.b).game===game)&&(!focusOnly||!selected||e.a===selected||e.b===selected);el.classList.toggle('rel-off',!show);el.classList.toggle('rel-highlight',selected===e.a||selected===e.b);el.classList.toggle('rel-muted',!!selected&&selected!==e.a&&selected!==e.b)});
     }
     function defaultDetail(){detail.innerHTML='<div class="rel-kicker">01 // АРХИВ</div><h3>Выберите персонажа</h3><p>Нажмите на портрет, чтобы увидеть его связи: степень родства, общие события, конфликты и подтверждённые сюжетные источники.</p><div class="rel-note">Группы — только тематические области. Линии проведены между персонажами, чьи отношения подтверждены отдельно.</div><button class="rel-full" type="button">Показать всю карту</button>';detail.querySelector('button').addEventListener('click',fit)}
+    function clearSelection(){selected=null;focusOnly=false;defaultDetail();refresh()}
     function select(id,move=false){const n=byId.get(id);if(!n)return;selected=id;
       const r=related(id);detail.innerHTML=`<div class="rel-detailtop"><span>${n.game==='endfield'?'ENDFIELD':'ARKNIGHTS'} // ДОСЬЕ</span><button type="button" class="rel-close" aria-label="Снять выбор">×</button></div><h3>${esc(n.ru)}</h3><p>${esc(n.name)} · ${esc(n.group)} · ${r.length} связей</p><a href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">Досье в Wiki ↗</a><label class="rel-near"><input type="checkbox" ${focusOnly?'checked':''}> Только окружение</label><div class="rel-linklist">${r.map(e=>{const other=byId.get(e.a===id?e.b:e.a);return `<article style="--edge:${kinds[e.type][1]}"><button class="rel-personlink" type="button" data-id="${esc(other.id)}"><span>${esc(other.ru)}</span><strong>${esc(e.label)}</strong></button><p>${esc(e.description)}</p><a href="${esc(e.source)}" target="_blank" rel="noopener noreferrer">Источник: Wiki ↗</a></article>`}).join('')}</div>`;
-      detail.querySelector('.rel-close').addEventListener('click',()=>{selected=null;focusOnly=false;defaultDetail();refresh()});
+      detail.querySelector('.rel-close').addEventListener('click',clearSelection);
       detail.querySelector('.rel-near input').addEventListener('change',ev=>{focusOnly=ev.target.checked;refresh()});
       detail.querySelectorAll('.rel-personlink').forEach(b=>b.addEventListener('click',()=>select(b.dataset.id,true)));
       if(move)center(id);refresh();
@@ -67,15 +68,20 @@
     regionSelect.addEventListener('change',()=>{if(regionSelect.value===''){fit();return}const r=regions[+regionSelect.value];if(!r)return;z=Math.min(1.3,Math.max(.08,Math.min((map.clientWidth-35)/r.w,(map.clientHeight-35)/r.h)));x=map.clientWidth/2-(r.x+r.w/2)*z;y=map.clientHeight/2-(r.y+r.h/2)*z;updateTransform()});
     q('.rel-fit').addEventListener('click',()=>{selected=null;focusOnly=false;regionSelect.value='';defaultDetail();refresh();fit()});q('.rel-plus').addEventListener('click',()=>zoomAt(1.25));q('.rel-minus').addEventListener('click',()=>zoomAt(.8));
     map.addEventListener('wheel',ev=>{ev.preventDefault();const r=map.getBoundingClientRect();zoomAt(Math.exp(-ev.deltaY*.0012),ev.clientX-r.left,ev.clientY-r.top)},{passive:false});
-    map.addEventListener('pointerdown',ev=>{if(ev.button!==0||ev.target.closest('button,input,select,.rel-results'))return;drag={id:ev.pointerId,sx:ev.clientX,sy:ev.clientY,x,y};map.setPointerCapture(ev.pointerId);map.classList.add('rel-drag')});
-    map.addEventListener('pointermove',ev=>{if(drag?.id===ev.pointerId){x=drag.x+ev.clientX-drag.sx;y=drag.y+ev.clientY-drag.sy;updateTransform()}});
-    function endDrag(){drag=null;map.classList.remove('rel-drag')};map.addEventListener('pointerup',endDrag);map.addEventListener('pointercancel',endDrag);
-    map.addEventListener('keydown',e=>{if(e.target!==map)return;const d=70;if(e.key==='ArrowLeft')x+=d;else if(e.key==='ArrowRight')x-=d;else if(e.key==='ArrowUp')y+=d;else if(e.key==='ArrowDown')y-=d;else if(e.key==='+')zoomAt(1.2);else if(e.key==='-')zoomAt(.8);else return;e.preventDefault();updateTransform()});
+    function schedulePan(){if(!panFrame)panFrame=requestAnimationFrame(()=>{panFrame=0;updateTransform()})}
+    const isMapControl=t=>t.closest('.rel-zoom,.rel-results,input,select,a,textarea');
+    map.addEventListener('pointerdown',ev=>{if(ev.button!==0||isMapControl(ev.target))return;clearTimeout(clearClickTimer);suppressMapClick=false;drag={id:ev.pointerId,sx:ev.clientX,sy:ev.clientY,x,y,moved:false,node:!!ev.target.closest('.rel-node')};if(!drag.node)ev.preventDefault()});
+    function movePan(ev){if(!drag||drag.id!==ev.pointerId)return;const dx=ev.clientX-drag.sx,dy=ev.clientY-drag.sy;if(!drag.moved&&Math.hypot(dx,dy)>=5){drag.moved=true;map.classList.add('rel-drag');try{map.setPointerCapture(ev.pointerId)}catch(_){}}if(!drag.moved)return;ev.preventDefault();x=drag.x+dx;y=drag.y+dy;schedulePan()}
+    function endDrag(ev){if(!drag||drag.id!==ev.pointerId)return;const d=drag;drag=null;map.classList.remove('rel-drag');if(d.moved){if(panFrame){cancelAnimationFrame(panFrame);panFrame=0}updateTransform();suppressMapClick=true;clearTimeout(clearClickTimer);clearClickTimer=setTimeout(()=>suppressMapClick=false,300)}else if(ev.type==='pointerup'&&!d.node){clearSelection();search.value='';res.hidden=true}try{if(map.hasPointerCapture(ev.pointerId))map.releasePointerCapture(ev.pointerId)}catch(_){}}
+    window.addEventListener('pointermove',movePan,{passive:false});window.addEventListener('pointerup',endDrag);window.addEventListener('pointercancel',endDrag);map.addEventListener('lostpointercapture',endDrag);
+    map.addEventListener('click',ev=>{if(suppressMapClick&&!isMapControl(ev.target)){ev.preventDefault();ev.stopImmediatePropagation();suppressMapClick=false}},true);
+    map.addEventListener('dragstart',ev=>{if(!isMapControl(ev.target))ev.preventDefault()});map.addEventListener('selectstart',ev=>{if(!isMapControl(ev.target))ev.preventDefault()});
+    map.addEventListener('keydown',e=>{if(e.key==='Escape'){clearSelection();return}if(e.target!==map)return;const d=70;if(e.key==='ArrowLeft')x+=d;else if(e.key==='ArrowRight')x-=d;else if(e.key==='ArrowUp')y+=d;else if(e.key==='ArrowDown')y-=d;else if(e.key==='+')zoomAt(1.2);else if(e.key==='-')zoomAt(.8);else return;e.preventDefault();updateTransform()});
     const ro=new ResizeObserver(()=>{if(!root.hidden&&map.clientWidth&&map.clientHeight){if(!selected){if(regionSelect.value!=='')regionSelect.dispatchEvent(new Event('change'));else fit()}else center(selected,false)}});ro.observe(map);
     defaultDetail();refresh();fit();
   }
   function boot(){const root=document.getElementById('relationsView');if(!root)return;let requested=false;
-    const check=async()=>{if(root.hidden||requested)return;requested=true;root.innerHTML='<p class="rel-loading">Загрузка карты связей…</p>';try{const r=await fetch('relationships.json?v=3');if(!r.ok)throw new Error(r.status);mount(root,await r.json());}catch(e){root.innerHTML='<p class="rel-loading">Не удалось загрузить карту. Обновите страницу.</p>';console.error(e)}};
+    const check=async()=>{if(root.hidden||requested)return;requested=true;root.innerHTML='<p class="rel-loading">Загрузка карты связей…</p>';try{const r=await fetch('relationships.json?v=3');if(!r.ok)throw new Error(r.status);const data=await r.json();root.innerHTML='<nav class="rel-modebar" aria-label="Режим карты связей"><button type="button" class="active" data-rel-mode="grouped" aria-pressed="true">▦ &nbsp; Карта по группам</button><button type="button" data-rel-mode="neural" aria-pressed="false">◎ &nbsp; Нейронная сеть · все персонажи</button></nav><div class="rel-mode-pane" id="relGroupedMode"></div><div class="rel-mode-pane" id="relNeuralMode" hidden></div>';const g=root.querySelector('#relGroupedMode'),n=root.querySelector('#relNeuralMode');let neuralPromise=null;mount(g,data);root.querySelectorAll('[data-rel-mode]').forEach(button=>button.onclick=()=>{const neural=button.dataset.relMode==='neural';g.hidden=neural;n.hidden=!neural;root.querySelectorAll('[data-rel-mode]').forEach(b=>{b.classList.toggle('active',b===button);b.setAttribute('aria-pressed',String(b===button))});if(neural&&!neuralPromise){n.innerHTML='<p class="rel-loading">Загрузка всех персонажей…</p>';if(typeof window.mountNeuralRelations!=='function'){n.innerHTML='<p class="rel-loading">Не удалось открыть второй режим. Обновите страницу.</p>';return}neuralPromise=Promise.resolve().then(async()=>{let expanded=data;try{const r=await fetch('relationships-neural-extra.json?v=1');if(r.ok){const extra=await r.json();expanded={...data,nodes:[...data.nodes,...extra.nodes],edges:[...data.edges,...extra.edges]}}}catch(err){console.warn('Дополнительные семейные связи не загрузились',err)}return window.mountNeuralRelations(n,expanded)}).catch(err=>{neuralPromise=null;n.innerHTML='<p class="rel-loading">Не удалось загрузить нейронную сеть. Переключите режим и попробуйте снова.</p>';console.error(err)})}});}catch(e){root.innerHTML='<p class="rel-loading">Не удалось загрузить карту. Обновите страницу.</p>';console.error(e)}};
     new MutationObserver(check).observe(root,{attributes:true,attributeFilter:['hidden']});check();
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
