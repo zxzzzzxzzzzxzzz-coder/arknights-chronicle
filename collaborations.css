@@ -61,3 +61,8 @@ body.fit main:has(.co-view:not([hidden])){min-height:0;display:flex;flex-directi
 @media(min-width:1500px){.co-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:850px){.co-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.co-card[open] summary{grid-template-columns:1fr}.co-card[open] .co-art,.co-card[open] .co-partner,.co-card[open] .co-card-text{grid-column:1;grid-row:auto}.co-card[open] .co-card-text{border-left:0}.co-card[open] .co-body{grid-template-columns:1fr}.co-card-text h3{font-size:20px}.co-partner{font-size:14px}}
 @media(max-width:550px){.co-view{padding:9px;gap:7px}.co-grid{grid-template-columns:1fr;gap:12px}.co-head p{display:none}.co-controls .co-filter,.co-controls select,.co-controls input{font-size:12px;min-height:34px;padding:6px 8px}.co-note{font-size:11px}.co-card-text{min-height:140px;padding:13px}.co-card[open] .co-body{font-size:16px;padding:16px;gap:18px}.co-dossier-section p,.co-extra p{font-size:16px}.co-field strong{font-size:16px}.co-sources{grid-template-columns:1fr}}
+
+/* Match the active theme's text contrast, including Endfield's light skin. */
+.co-head h2{color:var(--text,#eee)}
+body.fit .co-controls input,body.fit .co-controls select{font-size:14px;height:40px}
+@media(max-width:550px){body.fit .co-controls input,body.fit .co-controls select{font-size:12px;height:34px}}
