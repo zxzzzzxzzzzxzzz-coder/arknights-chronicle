@@ -4,15 +4,18 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const svgNS='http://www.w3.org/2000/svg';
   function mount(root,data){
-    const W=2700,H=2240, nodes=data.nodes, edges=data.edges, byId=new Map(nodes.map(n=>[n.id,n]));
-    root.innerHTML=`<div class="rel-head"><div><div class="rel-kicker">人物関係 // PERSONAL NETWORK</div><h2>Карта связей</h2><p>Сюжетные отношения · ${nodes.length} персонажей · ${edges.length} связей · спойлеры</p></div><div class="rel-buttons"><label>Поиск <input type="search" class="rel-search" placeholder="Имя персонажа…" autocomplete="off"></label><label>Игра<select class="rel-game"><option value="">Обе игры</option><option value="arknights">Arknights</option><option value="endfield">Endfield</option></select></label><label>Связь<select class="rel-kind"><option value="">Все связи</option>${Object.entries(kinds).map(([v,k])=>`<option value="${v}">${k[0]}</option>`).join('')}</select></label><button class="rel-fit" type="button">Обзор</button></div></div><div class="rel-grid"><div class="rel-map" tabindex="0" aria-label="Интерактивная карта. Перетаскивайте мышью, колесо меняет масштаб"><div class="rel-world"><svg class="rel-lines" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"></svg><div class="rel-groups"></div><div class="rel-nodes"></div></div><div class="rel-zoom"><button type="button" class="rel-minus" aria-label="Уменьшить">−</button><output class="rel-scale">100%</output><button type="button" class="rel-plus" aria-label="Увеличить">+</button></div><div class="rel-tip">Колесо — масштаб · перетаскивание — обзор</div><div class="rel-results" hidden></div></div><aside class="rel-detail" aria-live="polite"></aside></div><div class="rel-bottom"><div class="rel-legend">${Object.entries(kinds).map(([v,k])=>`<span><i style="--edge:${k[1]}"></i>${k[0]}</span>`).join('')}</div><small>Пунктир: информационная преемственность, не знакомство. Каталог связей пополняется; отсутствие линии не означает отсутствие знакомства.</small></div>`;
+    const nodes=data.nodes, edges=data.edges, byId=new Map(nodes.map(n=>[n.id,n]));
+    const regions=data.groups.map((g,i)=>{const members=nodes.filter(n=>n.group===g), cols=Math.min(5,Math.max(3,Math.ceil(Math.sqrt(members.length)))),rows=Math.ceil(members.length/cols);return {g,i,members,cols,rows,w:cols*166+28,h:rows*160+50}});
+    const gridCols=4, cellW=Math.max(...regions.map(r=>r.w))+80;
+    let nextY=65;
+    for(let i=0;i<regions.length;i+=gridCols){const chunk=regions.slice(i,i+gridCols);chunk.forEach((r,j)=>{r.x=65+j*cellW+(cellW-r.w-80)/2;r.y=nextY});nextY+=Math.max(...chunk.map(r=>r.h))+105}
+    const W=65+Math.min(gridCols,regions.length)*cellW,H=nextY-40;
+    root.innerHTML=`<div class="rel-head"><div><div class="rel-kicker">人物関係 // PERSONAL NETWORK</div><h2>Карта связей</h2><p>Сюжетные отношения · ${nodes.length} персонажей · ${edges.length} связей · спойлеры</p></div><div class="rel-buttons"><label>Поиск <input type="search" class="rel-search" placeholder="Имя персонажа…" autocomplete="off"></label><label>Игра<select class="rel-game"><option value="">Обе игры</option><option value="arknights">Arknights</option><option value="endfield">Endfield</option></select></label><label>Связь<select class="rel-kind"><option value="">Все связи</option>${Object.entries(kinds).map(([v,k])=>`<option value="${v}">${k[0]}</option>`).join('')}</select></label><label>Область<select class="rel-regionselect"><option value="">Вся карта</option>${regions.map(r=>`<option value="${r.i}">${esc(r.g)}</option>`).join('')}</select></label><button class="rel-fit" type="button">Обзор</button></div></div><div class="rel-grid"><div class="rel-map" tabindex="0" aria-label="Интерактивная карта. Перетаскивайте мышью, колесо меняет масштаб"><div class="rel-world"><svg class="rel-lines" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"></svg><div class="rel-groups"></div><div class="rel-nodes"></div></div><div class="rel-zoom"><button type="button" class="rel-minus" aria-label="Уменьшить">−</button><output class="rel-scale">100%</output><button type="button" class="rel-plus" aria-label="Увеличить">+</button></div><div class="rel-tip">Колесо — масштаб · перетаскивание — обзор</div><div class="rel-results" hidden></div></div><aside class="rel-detail" aria-live="polite"></aside></div><div class="rel-bottom"><div class="rel-legend">${Object.entries(kinds).map(([v,k])=>`<span><i style="--edge:${k[1]}"></i>${k[0]}</span>`).join('')}</div><small>Пунктир: информационная преемственность, не знакомство. Каталог связей пополняется; отсутствие линии не означает отсутствие знакомства.</small></div>`;
     const q=s=>root.querySelector(s), map=q('.rel-map'),world=q('.rel-world'),svg=q('.rel-lines'), nodeLayer=q('.rel-nodes'), groupLayer=q('.rel-groups'), detail=q('.rel-detail'), search=q('.rel-search'),res=q('.rel-results');
     world.style.width=W+'px';world.style.height=H+'px';
-    const positions=new Map(), groups=data.groups;
-    const locs=[[1050,50],[100,50],[1900,50],[100,780],[1900,780],[100,1470],[1050,1470],[1900,1470],[1050,780]];
-    groups.forEach((g,gi)=>{
-      const members=nodes.filter(n=>n.group===g),[x,y]=locs[gi]||[70,70], maxCols=gi===0?5:gi===6?5:4, cols=Math.min(maxCols,Math.max(3,Math.ceil(Math.sqrt(members.length)))),rows=Math.ceil(members.length/cols);
-      const group=document.createElement('div');group.className='rel-region';Object.assign(group.style,{left:x+'px',top:y+'px',width:(cols*166+28)+'px',height:(rows*160+50)+'px'});group.innerHTML=`<b>0${gi+1} / ${esc(g)}</b>`;groupLayer.append(group);
+    const positions=new Map();
+    regions.forEach(({g,i,members,x,y,cols,w,h})=>{
+      const group=document.createElement('div');group.className='rel-region';Object.assign(group.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});group.innerHTML=`<b>${String(i+1).padStart(2,'0')} / ${esc(g)}</b>`;groupLayer.append(group);
       members.forEach((n,i)=>positions.set(n.id,{x:x+100+(i%cols)*166,y:y+118+Math.floor(i/cols)*160}));
     });
     let selected=null,focusOnly=false,x=0,y=0,z=.7,drag=null;
@@ -25,7 +28,7 @@
     });
     nodes.forEach(n=>{
       const pos=positions.get(n.id);if(!pos)return;
-      const el=document.createElement('button');el.type='button';el.className='rel-node';el.style.left=pos.x+'px';el.style.top=pos.y+'px';el.dataset.game=n.game;el.title=n.name;
+      const el=document.createElement('button');el.type='button';el.className='rel-node';el.style.left=pos.x+'px';el.style.top=pos.y+'px';el.dataset.game=n.game;el.title=n.name;el.setAttribute('aria-label',n.ru+' — '+n.name);
       el.innerHTML=`<span class="rel-face"><span>${esc(n.name.slice(0,2).toUpperCase())}</span>${n.portrait?`<img loading="lazy" decoding="async" alt="" src="${esc(n.portrait)}">`:''}</span><b>${esc(n.ru)}</b>${n.ru!==n.name?`<small>${esc(n.name)}</small>`:''}`;
       el.querySelector('img')?.addEventListener('error',ev=>ev.currentTarget.remove());
       el.addEventListener('click',()=>select(n.id));nodeLayer.append(el);nodeEls.set(n.id,el);
@@ -60,17 +63,19 @@
     }
     search.addEventListener('input',showResults);search.addEventListener('keydown',e=>{if(e.key==='Escape'){search.value='';res.hidden=true}if(e.key==='Enter'){res.querySelector('button')?.click();e.preventDefault()}});
     q('.rel-game').addEventListener('change',refresh);q('.rel-kind').addEventListener('change',refresh);
-    q('.rel-fit').addEventListener('click',()=>{selected=null;focusOnly=false;defaultDetail();refresh();fit()});q('.rel-plus').addEventListener('click',()=>zoomAt(1.25));q('.rel-minus').addEventListener('click',()=>zoomAt(.8));
+    const regionSelect=q('.rel-regionselect');
+    regionSelect.addEventListener('change',()=>{if(regionSelect.value===''){fit();return}const r=regions[+regionSelect.value];if(!r)return;z=Math.min(1.3,Math.max(.08,Math.min((map.clientWidth-35)/r.w,(map.clientHeight-35)/r.h)));x=map.clientWidth/2-(r.x+r.w/2)*z;y=map.clientHeight/2-(r.y+r.h/2)*z;updateTransform()});
+    q('.rel-fit').addEventListener('click',()=>{selected=null;focusOnly=false;regionSelect.value='';defaultDetail();refresh();fit()});q('.rel-plus').addEventListener('click',()=>zoomAt(1.25));q('.rel-minus').addEventListener('click',()=>zoomAt(.8));
     map.addEventListener('wheel',ev=>{ev.preventDefault();const r=map.getBoundingClientRect();zoomAt(Math.exp(-ev.deltaY*.0012),ev.clientX-r.left,ev.clientY-r.top)},{passive:false});
     map.addEventListener('pointerdown',ev=>{if(ev.button!==0||ev.target.closest('button,input,select,.rel-results'))return;drag={id:ev.pointerId,sx:ev.clientX,sy:ev.clientY,x,y};map.setPointerCapture(ev.pointerId);map.classList.add('rel-drag')});
     map.addEventListener('pointermove',ev=>{if(drag?.id===ev.pointerId){x=drag.x+ev.clientX-drag.sx;y=drag.y+ev.clientY-drag.sy;updateTransform()}});
     function endDrag(){drag=null;map.classList.remove('rel-drag')};map.addEventListener('pointerup',endDrag);map.addEventListener('pointercancel',endDrag);
     map.addEventListener('keydown',e=>{if(e.target!==map)return;const d=70;if(e.key==='ArrowLeft')x+=d;else if(e.key==='ArrowRight')x-=d;else if(e.key==='ArrowUp')y+=d;else if(e.key==='ArrowDown')y-=d;else if(e.key==='+')zoomAt(1.2);else if(e.key==='-')zoomAt(.8);else return;e.preventDefault();updateTransform()});
-    const ro=new ResizeObserver(()=>{if(!root.hidden&&map.clientWidth&&map.clientHeight){if(!selected)fit();else center(selected,false)}});ro.observe(map);
+    const ro=new ResizeObserver(()=>{if(!root.hidden&&map.clientWidth&&map.clientHeight){if(!selected){if(regionSelect.value!=='')regionSelect.dispatchEvent(new Event('change'));else fit()}else center(selected,false)}});ro.observe(map);
     defaultDetail();refresh();fit();
   }
   function boot(){const root=document.getElementById('relationsView');if(!root)return;let requested=false;
-    const check=async()=>{if(root.hidden||requested)return;requested=true;root.innerHTML='<p class="rel-loading">Загрузка карты связей…</p>';try{const r=await fetch('relationships.json?v=2');if(!r.ok)throw new Error(r.status);mount(root,await r.json());}catch(e){root.innerHTML='<p class="rel-loading">Не удалось загрузить карту. Обновите страницу.</p>';console.error(e)}};
+    const check=async()=>{if(root.hidden||requested)return;requested=true;root.innerHTML='<p class="rel-loading">Загрузка карты связей…</p>';try{const r=await fetch('relationships.json?v=3');if(!r.ok)throw new Error(r.status);mount(root,await r.json());}catch(e){root.innerHTML='<p class="rel-loading">Не удалось загрузить карту. Обновите страницу.</p>';console.error(e)}};
     new MutationObserver(check).observe(root,{attributes:true,attributeFilter:['hidden']});check();
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
