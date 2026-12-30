@@ -26,6 +26,8 @@
       for(const e of edges){let a=byId.get(e.a),b=byId.get(e.b);if(!a||!b)continue;let dx=b.x-a.x,dy=b.y-a.y,d=Math.max(.5,Math.hypot(dx,dy)),stretch=Math.max(-90,Math.min(250,d-170))*.030/d;delta[a.li].x+=dx*stretch;delta[a.li].y+=dy*stretch;delta[b.li].x-=dx*stretch;delta[b.li].y-=dy*stretch}
       linked.forEach((n,i)=>{n.x+=Math.max(-25,Math.min(25,delta[i].x));n.y+=Math.max(-25,Math.min(25,delta[i].y))})
     }
+    // Final collision-only relaxation so dense family clusters cannot overlap portraits.
+    for(let iter=0;iter<100;iter++){let moved=0;const cells=new Map();const key=(x,y)=>x+','+y;for(let i=0;i<linked.length;i++){const a=linked[i],k=key(Math.floor(a.x/84),Math.floor(a.y/84));if(!cells.has(k))cells.set(k,[]);cells.get(k).push(i)}for(let i=0;i<linked.length;i++){const a=linked[i],gx=Math.floor(a.x/84),gy=Math.floor(a.y/84);for(let cx=gx-1;cx<=gx+1;cx++)for(let cy=gy-1;cy<=gy+1;cy++)for(const j of cells.get(key(cx,cy))||[]){if(j<=i)continue;const b=linked[j];let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);if(d>=84)continue;if(d<.001){dx=1;dy=0;d=1}const push=(84-d)*.51/d;a.x-=dx*push;a.y-=dy*push;b.x+=dx*push;b.y+=dy*push;moved++}}if(!moved)break}
     const inner=Math.max(850,...linked.map(n=>Math.hypot(n.x,n.y/.82)))+125;
     // Golden-angle cloud, not affiliation clusters. It introduces no artificial lines.
     isolated.sort((a,b)=>hash(a.id)-hash(b.id)).forEach((n,i)=>{const t=i*GOLDEN+hash(n.id)*.028,r=Math.sqrt(inner*inner+(i+1)*3600), jitter=(hash(n.id+'j')-.5)*18;n.x=(r+jitter)*Math.cos(t);n.y=(r+jitter)*Math.sin(t)*.82});
